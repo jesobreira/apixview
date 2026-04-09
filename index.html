@@ -1,0 +1,688 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Visualizador APIX (APIX001 / APIX002)</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #ffffff;
+    --text: #111111;
+    --muted: #555555;
+    --border: #b8b8b8;
+    --panel: #f7f7f7;
+    --panel-2: #eeeeee;
+    --button-bg: #f3f4f6;
+    --button-border: #b6bcc6;
+    --button-hover: #e7eaf0;
+    --button-text: #111111;
+    --textarea-bg: #ffffff;
+    --accent: #2f6feb;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #111111;
+      --text: #eeeeee;
+      --muted: #bbbbbb;
+      --border: #555555;
+      --panel: #181818;
+      --panel-2: #222222;
+      --button-bg: #22252b;
+      --button-border: #5c6470;
+      --button-hover: #2b3038;
+      --button-text: #eeeeee;
+      --textarea-bg: #181818;
+      --accent: #7aa2ff;
+    }
+  }
+  body {
+    font-family: sans-serif;
+    margin: 16px;
+    line-height: 1.4;
+    background: var(--bg);
+    color: var(--text);
+  }
+  textarea {
+    width: 100%;
+    min-height: 240px;
+    font-family: monospace;
+    font-size: 13px;
+    line-height: 1.45;
+    padding: 12px 14px;
+    border: 1px solid var(--button-border);
+    border-radius: 10px;
+    background: var(--textarea-bg);
+    color: var(--text);
+    box-shadow: inset 0 1px 2px rgba(0,0,0,.04);
+  }
+  textarea:focus {
+    outline: 2px solid color-mix(in srgb, var(--accent) 35%, transparent);
+    outline-offset: 1px;
+    border-color: var(--accent);
+  }
+  table {
+    border-collapse: collapse;
+    width: 100%;
+    margin: 8px 0 16px;
+  }
+  th, td {
+    border: 1px solid var(--border);
+    padding: 6px 8px;
+    text-align: left;
+    vertical-align: top;
+  }
+  th {
+    background: var(--panel-2);
+  }
+  button {
+    appearance: none;
+    border: 1px solid var(--button-border);
+    background: var(--button-bg);
+    color: var(--button-text);
+    padding: 8px 12px;
+    border-radius: 9px;
+    cursor: pointer;
+    font: inherit;
+    transition: background .15s ease, border-color .15s ease, transform .03s ease;
+  }
+  button:hover {
+    background: var(--button-hover);
+  }
+  button:active {
+    transform: translateY(1px);
+  }
+  button:focus {
+    outline: 2px solid color-mix(in srgb, var(--accent) 35%, transparent);
+    outline-offset: 1px;
+    border-color: var(--accent);
+  }
+  .section {
+    margin-top: 20px;
+  }
+  .controls {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin: 8px 0 12px;
+  }
+  .note {
+    color: var(--muted);
+    font-size: 0.95em;
+  }
+  .empty {
+    padding: 10px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--panel);
+  }
+  details {
+    margin: 8px 0;
+  }
+  pre {
+    white-space: pre-wrap;
+    word-break: break-word;
+    border: 1px solid var(--border);
+    padding: 10px;
+    overflow: auto;
+    border-radius: 8px;
+    background: var(--panel);
+  }
+  code {
+    font-family: monospace;
+  }
+  .tree ul {
+    margin: 4px 0 4px 20px;
+    padding: 0;
+  }
+  .tree details {
+    margin: 2px 0;
+  }
+  .tree summary {
+    cursor: pointer;
+    user-select: none;
+  }
+  .tree summary code {
+    text-decoration: underline;
+  }
+  .muted {
+    color: var(--muted);
+  }
+</style>
+</head>
+<body>
+  <h1>Visualizador APIX</h1>
+  <p class="note">
+    Cole um XML APIX001 ou APIX002, ou selecione um arquivo. O processamento é offline e nenhum dado é enviado a servidores.
+  </p>
+
+  <div class="controls">
+    <label>
+      <input id="fileInput" type="file" accept=".xml,text/xml,.txt" />
+    </label>
+    <button id="parseBtn">Interpretar XML</button>
+    <button id="clearBtn">Limpar</button>
+  </div>
+
+  <textarea id="xmlInput" spellcheck="false" placeholder="Cole aqui o conteúdo XML..."></textarea>
+
+  <div id="output"></div>
+
+<script>
+const DOMAINS = {
+  TipoEnvio: {
+    "I": "Novas informações",
+    "S": "Alteração de informações enviadas previamente"
+  },
+  FinalidadeTransacoes: {
+    "1": "Pix Compra ou Transferência",
+    "2": "Pix Saque",
+    "3": "Pix Troco",
+    "4": "Pix Automático"
+  },
+  DetalhamentoTransacoes: {
+    "1": "Transações liquidadas dentro de uma mesma instituição sem tratamento por suspeita de fraude (descontinuado).",
+    "2": "Transações liquidadas dentro de uma mesma instituição após tratamento por suspeita de fraude (descontinuado).",
+    "3": "Transações envolvendo clientes de uma mesma instituição rejeitadas após tratamento por suspeita de fraude (descontinuado).",
+    "4": "Transações envolvendo clientes de instituições diferentes e mesmo liquidante, rejeitadas após tratamento por suspeita de fraude (descontinuado).",
+    "5": "Transações liquidadas pelo liquidante referentes a participantes indiretos, sem cursar pelo SPI. Informação prestada pelo liquidante.",
+    "6": "Transações liquidadas pelo próprio participante que não cursaram pelo SPI, envolvendo seus próprios clientes.",
+    "7": "Transações que cursariam no SPI ou fora do SPI, mas foram rejeitadas pelo PSP do usuário pagador após tratamento por suspeita de fraude."
+  },
+  DetalhamentoDevolucoes: {
+    "1": "Devoluções motivadas por fraude",
+    "2": "Outras devoluções"
+  },
+  DetalhamentoTransacoesBloqCaut: {
+    "1": "Transações bloqueadas cautelarmente cujo processo de análise ainda não foi concluído.",
+    "2": "Transações bloqueadas cautelarmente e liberadas ao usuário recebedor após análise.",
+    "3": "Transações bloqueadas cautelarmente que resultaram em MED após análise.",
+    "4": "Transações bloqueadas cautelarmente devolvidas a pedido do usuário recebedor antes do fim da análise."
+  },
+  FonteReceita: {
+    "1": "Iniciação de transações por pessoa jurídica",
+    "2": "Recebimento de transações por pessoa jurídica",
+    "3": "Recebimento de transações por pessoa física",
+    "4": "Iniciação de transações por pessoa física"
+  },
+  TipoPagador: {
+    "1": "Pessoa física (PF)",
+    "2": "Pessoa jurídica (PJ)"
+  },
+
+  // APIX002 / envio sob demanda
+  Agendamento: {
+    "S": "Sim",
+    "N": "Não",
+    "1": "Sim",
+    "0": "Não"
+  },
+  SuspeitaFraude: {
+    "S": "Sim",
+    "N": "Não",
+    "1": "Sim",
+    "0": "Não"
+  },
+  NaoLiquidadasExtrapolacaoTempoLimite: {
+    "S": "Sim",
+    "N": "Não",
+    "1": "Sim",
+    "0": "Não"
+  },
+  Rejeitadas: {
+    "S": "Sim",
+    "N": "Não",
+    "1": "Sim",
+    "0": "Não"
+  },
+  ProcedimentoIniciacao: {
+    "1": "Iniciação manual",
+    "2": "Iniciação a partir de valores pré-armazenados"
+  },
+  MecanismoIniciacao: {
+    "1": "Chave Pix",
+    "2": "QR Code dinâmico",
+    "3": "QR Code estático",
+    "4": "Serviço de iniciação de transação de pagamento (ITP)"
+  },
+  NaturezaUsuarioPagador: {
+    "1": "Pessoa física (PF)",
+    "2": "Pessoa jurídica (PJ)"
+  },
+  NaturezaUsuarioRecebedor: {
+    "1": "Pessoa física (PF)",
+    "2": "Pessoa jurídica (PJ)"
+  },
+  CanalIniciacao: {
+    "1": "Aplicativo da instituição",
+    "2": "Internet banking da instituição",
+    "3": "Call center",
+    "4": "ATM",
+    "5": "Agência"
+  }
+};
+
+const FIELD_LABELS = {
+  DtArquivo: "Data do arquivo",
+  Ano: "Ano de referência",
+  Mes: "Mês de referência",
+  Periodo: "Período",
+  ISPB: "ISPB do participante",
+  NomeResp: "Responsável",
+  EmailResp: "E-mail do responsável",
+  TelResp: "Telefone do responsável",
+  TipoEnvio: "Tipo de envio",
+  QtdTransacoes: "Quantidade de transações",
+  ValorTransacoes: "Valor das transações",
+  ValorEspecie: "Valor em espécie",
+  DetalhamentoTransacoes: "Detalhamento das transações",
+  FinalidadeTransacoes: "Finalidade das transações",
+  QtdDevolucoes: "Quantidade de devoluções",
+  ValorDevolucoes: "Valor das devoluções",
+  DetalhamentoDevolucoes: "Detalhamento das devoluções",
+  QtdeBloqCaut: "Quantidade de bloqueios cautelares",
+  ValorBloqCaut: "Valor dos bloqueios cautelares",
+  DetalhamentoTransacoesBloqCaut: "Detalhamento do bloqueio cautelar",
+  ValorReceita: "Valor da receita",
+  FonteReceita: "Fonte da receita",
+  Perc50TempoExpUsuarioLiqSPI: "P50 experiência do usuário - liquidação no SPI",
+  Perc99TempoExpUsuarioLiqSPI: "P99 experiência do usuário - liquidação no SPI",
+  Perc50TempoExpUsuarioLiqForaSPI: "P50 experiência do usuário - fora do SPI",
+  Perc99TempoExpUsuarioLiqForaSPI: "P99 experiência do usuário - fora do SPI",
+  TempoMaxBloqueioCautelar: "Tempo máximo de bloqueio cautelar",
+  Perc99TempoUsuarioConsulta: "P99 tempo do usuário na consulta ao DICT",
+  PercTempoEnvioRegistro: "Tempo de envio do código no registro",
+  PercTempoExpUsuarioRegistro: "Tempo de experiência do usuário no registro",
+  PercTempoExpUsuarioExclusao: "Tempo de experiência do usuário na exclusão",
+  PercTempoNotificacaoPortabilidade: "Tempo de notificação da portabilidade",
+  PercTempoEnvioPortabilidade: "Tempo de envio da portabilidade",
+  PercTempoAberturaMED: "Tempo de abertura do MED",
+  QtdConsultas: "Quantidade de consultas ao DICT",
+  IndiceDisponibilidade: "Índice de disponibilidade",
+  Perc95TempoAutorizacao: "P95 tempo de autorização",
+  QtdAutorizacoes: "Quantidade de autorizações",
+  QtdEstoqueAutorizacoes: "Estoque de autorizações",
+  TipoPagador: "Tipo de pagador",
+
+  // APIX002
+  Agendamento: "Agendamento",
+  SuspeitaFraude: "Suspeita de fraude",
+  NaoLiquidadasExtrapolacaoTempoLimite: "Não liquidadas por extrapolação do tempo limite",
+  Rejeitadas: "Rejeitadas",
+  MotivoRejeicao: "Motivo de rejeição",
+  ProcedimentoIniciacao: "Procedimento de iniciação",
+  MecanismoIniciacao: "Mecanismo de iniciação",
+  NaturezaUsuarioPagador: "Natureza do usuário pagador",
+  NaturezaUsuarioRecebedor: "Natureza do usuário recebedor",
+  Iniciador: "Iniciador",
+  CanalIniciacao: "Canal de iniciação",
+  QuantidadeTransacoes: "Quantidade de transações",
+  MontanteFinanceiroTransacoes: "Montante financeiro das transações"
+};
+
+const $ = sel => document.querySelector(sel);
+const output = $("#output");
+
+function escapeHtml(str){
+  return String(str ?? "").replace(/[&<>"']/g, m => ({
+    "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"
+  }[m]));
+}
+function formatInteger(val){
+  const n = Number(val);
+  if (!Number.isFinite(n)) return String(val ?? "");
+  return new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 0 }).format(n);
+}
+function formatCurrency(val){
+  const n = Number(val);
+  if (!Number.isFinite(n)) return String(val ?? "");
+  return new Intl.NumberFormat("pt-BR", { style:"currency", currency:"BRL" }).format(n);
+}
+function parseXml(text){
+  const parser = new DOMParser();
+  const doc = parser.parseFromString(text, "application/xml");
+  const err = doc.querySelector("parsererror");
+  if (err) throw new Error(err.textContent || "XML inválido.");
+  return doc;
+}
+function textOf(parent, tag){
+  const el = parent ? parent.querySelector(`:scope > ${tag}`) : null;
+  return el ? el.textContent.trim() : "";
+}
+function childrenOf(parent, tag){
+  return parent ? Array.from(parent.querySelectorAll(`:scope > ${tag}`)) : [];
+}
+function directElementChildren(node){
+  return node ? Array.from(node.children || []) : [];
+}
+function decode(domain, code){
+  const d = DOMAINS[domain];
+  if (!d) return null;
+  return d[String(code)] || null;
+}
+function mapAttrs(el){
+  if (!el) return [];
+  return Array.from(el.attributes).map(a => ({ key:a.name, value:a.value }));
+}
+function sum(list, getter){
+  return list.reduce((acc, item) => acc + (Number(getter(item)) || 0), 0);
+}
+function section(title, body){
+  return `<div class="section"><h2>${escapeHtml(title)}</h2>${body}</div>`;
+}
+function table(headers, rows){
+  return `<table><thead><tr>${headers.map(h => `<th>${escapeHtml(h)}</th>`).join("")}</tr></thead><tbody>${rows.join("")}</tbody></table>`;
+}
+function prettifyField(name){
+  if (FIELD_LABELS[name]) return FIELD_LABELS[name];
+  return name.replace(/([a-z0-9])([A-Z])/g, "$1 $2");
+}
+function maybeFormatValue(field, value){
+  if (value == null || value === "") return "-";
+  if (decode(field, value)) return escapeHtml(value) + `<br><span class="muted">${escapeHtml(decode(field, value))}</span>`;
+  if (/valor|montante/i.test(field) && !isNaN(Number(value))) return formatCurrency(value);
+  if (/qtd|qtde|quantidade/i.test(field) && !isNaN(Number(value))) return formatInteger(value);
+  return escapeHtml(value);
+}
+function renderSimpleKv(title, pairs){
+  const rows = pairs.map(([k, v]) => `<tr><td>${escapeHtml(prettifyField(k))}</td><td>${maybeFormatValue(k, v)}</td></tr>`);
+  return section(title, table(["Campo", "Valor"], rows));
+}
+
+// APIX001
+function renderSummaryApiX001(root){
+  const txs = childrenOf(root.querySelector("Transacoes"), "Transacao");
+  const devs = childrenOf(root.querySelector("Devolucoes"), "Devolucao");
+  const blqs = childrenOf(root.querySelector("BloqueiosCautelares"), "BloqueioCautelar");
+  const recs = childrenOf(root.querySelector("Receitas"), "Receita");
+  const auts = childrenOf(root.querySelector("Autorizacoes"), "Autorizacao");
+
+  const totalTxCount = sum(txs, x => textOf(x, "QtdTransacoes"));
+  const totalTxValue = sum(txs, x => textOf(x, "ValorTransacoes"));
+  const totalDevs = sum(devs, x => textOf(x, "QtdDevolucoes"));
+  const totalDevsVal = sum(devs, x => textOf(x, "ValorDevolucoes"));
+  const totalBlq = sum(blqs, x => textOf(x, "QtdeBloqCaut"));
+  const totalRec = sum(recs, x => textOf(x, "ValorReceita"));
+  const totalAut = sum(auts, x => textOf(x, "QtdAutorizacoes"));
+  const avgTicket = totalTxCount > 0 ? (totalTxValue / totalTxCount) : 0;
+  const consultas = root.querySelector("ConsultasDict")?.getAttribute("QtdConsultas") || "0";
+  const disponibilidade = root.querySelector("Disponibilidade")?.getAttribute("IndiceDisponibilidade") || "";
+
+  const rows = [
+    ["Tipo de arquivo", root.nodeName],
+    ["Total de transações", formatInteger(totalTxCount)],
+    ["Valor total transacionado", formatCurrency(totalTxValue)],
+    ["Ticket médio", formatCurrency(avgTicket)],
+    ["Devoluções", `${formatInteger(totalDevs)} / ${formatCurrency(totalDevsVal)}`],
+    ["Bloqueios cautelares", formatInteger(totalBlq)],
+    ["Receita declarada", formatCurrency(totalRec)],
+    ["Consultas DICT", formatInteger(consultas)],
+    ["Disponibilidade", disponibilidade ? `${escapeHtml(disponibilidade)}%` : "-"],
+    ["Autorizações", formatInteger(totalAut)]
+  ].map(row => `<tr><td>${row[0]}</td><td>${row[1]}</td></tr>`);
+
+  return section("Resumo", table(["Campo", "Valor"], rows));
+}
+function renderHeader(root){
+  const attrs = mapAttrs(root);
+  if (!attrs.length) return section("Cabeçalho do arquivo", `<div class="empty">Sem atributos no elemento raiz.</div>`);
+  const rows = attrs.map(({key, value}) => {
+    const meaning = decode(key, value);
+    return `<tr><td>${escapeHtml(prettifyField(key))}</td><td>${escapeHtml(value || "-")}${meaning ? `<br><span class="muted">${escapeHtml(meaning)}</span>` : ""}</td></tr>`;
+  });
+  return section("Cabeçalho do arquivo", table(["Campo", "Valor"], rows));
+}
+function renderTransactions(root){
+  const items = childrenOf(root.querySelector("Transacoes"), "Transacao");
+  if (!items.length) return section("Transações", `<div class="empty">Nenhuma tag &lt;Transacao&gt; encontrada.</div>`);
+  const rows = items.map((x, i) => {
+    const qtd = textOf(x,"QtdTransacoes");
+    const valor = textOf(x,"ValorTransacoes");
+    const especie = textOf(x,"ValorEspecie");
+    const det = textOf(x,"DetalhamentoTransacoes");
+    const fin = textOf(x,"FinalidadeTransacoes");
+    const avg = (Number(qtd) > 0) ? Number(valor)/Number(qtd) : 0;
+    return `<tr>
+      <td>${i + 1}</td>
+      <td>${escapeHtml(det)}<br><span class="muted">${escapeHtml(decode("DetalhamentoTransacoes", det) || "")}</span></td>
+      <td>${escapeHtml(fin)}<br><span class="muted">${escapeHtml(decode("FinalidadeTransacoes", fin) || "")}</span></td>
+      <td>${formatInteger(qtd)}</td>
+      <td>${formatCurrency(valor)}</td>
+      <td>${formatCurrency(especie)}</td>
+      <td>${Number(qtd) > 0 ? formatCurrency(avg) : "-"}</td>
+    </tr>`;
+  });
+  return section("Transações", table(["#", "Detalhamento", "Finalidade", "Quantidade", "Valor", "Espécie", "Ticket médio"], rows));
+}
+function renderSimpleTable(title, items, cols){
+  if (!items.length) return section(title, `<div class="empty">Nenhum item encontrado.</div>`);
+  const rows = items.map((item, idx) => {
+    const tds = cols.map(([tag, formatter]) => {
+      const raw = textOf(item, tag);
+      const decoded = decode(tag, raw);
+      const pretty = formatter ? formatter(raw) : escapeHtml(raw);
+      const extra = decoded ? `<br><span class="muted">${escapeHtml(decoded)}</span>` : "";
+      return `<td>${pretty}${extra}</td>`;
+    }).join("");
+    return `<tr><td>${idx + 1}</td>${tds}</tr>`;
+  });
+  return section(title, table(["#"].concat(cols.map(([tag]) => prettifyField(tag))), rows));
+}
+function renderAttributesBlock(root, tagName, title, suffix = ""){
+  const el = root.querySelector(tagName);
+  if (!el) return section(title, `<div class="empty">Nenhuma tag &lt;${escapeHtml(tagName)}&gt; encontrada.</div>`);
+  const rows = mapAttrs(el).map(({key, value}) => `
+    <tr>
+      <td>${escapeHtml(prettifyField(key))}</td>
+      <td>${escapeHtml(value)}${suffix && value !== "" ? suffix : ""}</td>
+    </tr>
+  `);
+  return section(title, table(["Campo", "Valor"], rows));
+}
+
+// APIX002 generic support
+function renderSummaryApiX002(root){
+  const attrs = mapAttrs(root);
+  const direct = directElementChildren(root);
+  const repeatedGroups = {};
+  direct.forEach(el => {
+    repeatedGroups[el.nodeName] = (repeatedGroups[el.nodeName] || 0) + 1;
+  });
+  const rows = [
+    ["Tipo de arquivo", root.nodeName],
+    ["Atributos no elemento raiz", String(attrs.length)],
+    ["Elementos filhos diretos", String(direct.length)],
+    ["Tipos de grupos/linhas identificados", String(Object.keys(repeatedGroups).length)]
+  ].map(row => `<tr><td>${row[0]}</td><td>${row[1]}</td></tr>`);
+  return section("Resumo", table(["Campo", "Valor"], rows));
+}
+function collectRecordGroups(root){
+  const groups = [];
+  const children = directElementChildren(root);
+  const grouped = {};
+  children.forEach(child => {
+    grouped[child.nodeName] = grouped[child.nodeName] || [];
+    grouped[child.nodeName].push(child);
+  });
+  Object.entries(grouped).forEach(([name, arr]) => {
+    groups.push({ name, items: arr });
+  });
+  return groups;
+}
+function renderGenericGroup(group){
+  const fieldSet = new Set();
+  group.items.forEach(item => {
+    mapAttrs(item).forEach(({key}) => fieldSet.add(key));
+    directElementChildren(item).forEach(ch => fieldSet.add(ch.nodeName));
+  });
+  const fields = Array.from(fieldSet);
+  if (!fields.length) {
+    return section(group.name, `<div class="empty">Grupo sem campos simples interpretáveis.</div>`);
+  }
+  const rows = group.items.map((item, idx) => {
+    const cells = fields.map(field => {
+      const attr = item.getAttribute(field);
+      const child = textOf(item, field);
+      const value = attr != null ? attr : child;
+      return `<td>${maybeFormatValue(field, value)}</td>`;
+    }).join("");
+    return `<tr><td>${idx + 1}</td>${cells}</tr>`;
+  });
+  return section(group.name, table(["#"].concat(fields.map(prettifyField)), rows));
+}
+function renderGenericLeafSections(root){
+  const sections = [];
+  directElementChildren(root).forEach(child => {
+    if (!directElementChildren(child).length && !mapAttrs(child).length) {
+      sections.push(renderSimpleKv(child.nodeName, [[child.nodeName, child.textContent.trim()]]));
+    } else if (!directElementChildren(child).length && mapAttrs(child).length) {
+      sections.push(renderSimpleKv(child.nodeName, mapAttrs(child).map(a => [a.key, a.value])));
+    }
+  });
+  return sections.join("");
+}
+function renderGenericApiX002(root){
+  const groups = collectRecordGroups(root);
+  const renderedGroups = groups.map(renderGenericGroup).join("");
+  const rootAttrSection = renderHeader(root);
+  const singleSections = renderGenericLeafSections(root);
+  const note = section("Observação sobre APIX002", `<div class="empty">APIX002 é enviado sob demanda e o formato da remessa pode variar conforme a solicitação. Este visualizador tenta interpretar automaticamente tabelas e campos simples, além de expandir códigos conhecidos como canal de iniciação, agendamento, suspeita de fraude, procedimento de iniciação, mecanismo de iniciação e natureza de pagador/recebedor.</div>`);
+  return renderSummaryApiX002(root) + rootAttrSection + note + renderedGroups + singleSections;
+}
+
+function renderCodeLegend(){
+  const groups = [
+    ["TipoEnvio", "Tipos de envio"],
+    ["FinalidadeTransacoes", "Finalidades de transação"],
+    ["DetalhamentoTransacoes", "Detalhamento das transações"],
+    ["DetalhamentoDevolucoes", "Detalhamento das devoluções"],
+    ["DetalhamentoTransacoesBloqCaut", "Detalhamento do bloqueio cautelar"],
+    ["FonteReceita", "Fonte da receita"],
+    ["TipoPagador", "Tipo de pagador"],
+    ["Agendamento", "APIX002 - agendamento"],
+    ["SuspeitaFraude", "APIX002 - suspeita de fraude"],
+    ["NaoLiquidadasExtrapolacaoTempoLimite", "APIX002 - extrapolação do tempo limite"],
+    ["Rejeitadas", "APIX002 - rejeitadas"],
+    ["ProcedimentoIniciacao", "APIX002 - procedimento de iniciação"],
+    ["MecanismoIniciacao", "APIX002 - mecanismo de iniciação"],
+    ["NaturezaUsuarioPagador", "APIX002 - natureza do usuário pagador"],
+    ["NaturezaUsuarioRecebedor", "APIX002 - natureza do usuário recebedor"],
+    ["CanalIniciacao", "APIX002 - canal de iniciação"]
+  ];
+  return section("Dicionário de códigos", groups.map(([key, title]) => `
+    <details>
+      <summary>${escapeHtml(title)}</summary>
+      ${table(["Código", "Significado"], Object.entries(DOMAINS[key]).map(([code, desc]) =>
+        `<tr><td>${escapeHtml(code)}</td><td>${escapeHtml(desc)}</td></tr>`
+      ))}
+    </details>
+  `).join(""));
+}
+
+function xmlTree(node){
+  if (!node) return "";
+  if (node.nodeType === Node.TEXT_NODE) {
+    const txt = node.textContent.trim();
+    return txt ? `<li>${escapeHtml(txt)}</li>` : "";
+  }
+  if (node.nodeType !== Node.ELEMENT_NODE) return "";
+  const attrs = Array.from(node.attributes || []).map(a => `${a.name}="${a.value}"`).join(" ");
+  const attrHtml = attrs ? ` <span class="muted">${escapeHtml(attrs)}</span>` : "";
+  const elementChildren = Array.from(node.childNodes).filter(n =>
+    n.nodeType === Node.ELEMENT_NODE || (n.nodeType === Node.TEXT_NODE && n.textContent.trim())
+  );
+  const kids = elementChildren.map(xmlTree).filter(Boolean).join("");
+  if (!kids) {
+    return `<li><code>&lt;${escapeHtml(node.nodeName)}&gt;</code>${attrHtml}</li>`;
+  }
+  return `<li><details><summary><code>&lt;${escapeHtml(node.nodeName)}&gt;</code>${attrHtml}</summary><ul>${kids}</ul></details></li>`;
+}
+function renderRawTree(root){
+  return section("Árvore XML", `<div class="tree"><ul>${xmlTree(root)}</ul></div>`);
+}
+
+function renderApiX001(root){
+  return [
+    renderSummaryApiX001(root),
+    renderHeader(root),
+    renderTransactions(root),
+    renderSimpleTable("Devoluções", childrenOf(root.querySelector("Devolucoes"), "Devolucao"), [
+      ["DetalhamentoDevolucoes"],
+      ["QtdDevolucoes", formatInteger],
+      ["ValorDevolucoes", formatCurrency]
+    ]),
+    renderSimpleTable("Bloqueios cautelares", childrenOf(root.querySelector("BloqueiosCautelares"), "BloqueioCautelar"), [
+      ["DetalhamentoTransacoesBloqCaut"],
+      ["QtdeBloqCaut", formatInteger],
+      ["ValorBloqCaut", formatCurrency]
+    ]),
+    renderSimpleTable("Receitas", childrenOf(root.querySelector("Receitas"), "Receita"), [
+      ["FonteReceita"],
+      ["ValorReceita", formatCurrency]
+    ]),
+    renderAttributesBlock(root, "TemposTransacoes", "Tempos das transações"),
+    renderAttributesBlock(root, "TemposDict", "Tempos do DICT"),
+    renderAttributesBlock(root, "ConsultasDict", "Consultas ao DICT"),
+    renderAttributesBlock(root, "Disponibilidade", "Disponibilidade", "%"),
+    renderAttributesBlock(root, "TempoAutorizacoes", "Tempo de autorizações"),
+    renderSimpleTable("Autorizações", childrenOf(root.querySelector("Autorizacoes"), "Autorizacao"), [
+      ["TipoPagador"],
+      ["QtdAutorizacoes", formatInteger],
+      ["QtdEstoqueAutorizacoes", formatInteger]
+    ]),
+    renderCodeLegend(),
+    renderRawTree(root)
+  ].join("");
+}
+
+function interpret(){
+  const text = $("#xmlInput").value.trim();
+  if (!text) {
+    output.innerHTML = `<div class="section"><div class="empty">Cole um XML ou carregue um arquivo.</div></div>`;
+    return;
+  }
+  try {
+    const doc = parseXml(text);
+    const root = doc.documentElement;
+
+    if (root.nodeName === "APIX001") {
+      output.innerHTML = renderApiX001(root);
+      return;
+    }
+
+    if (root.nodeName === "APIX002" || root.nodeName.startsWith("APIX002")) {
+      output.innerHTML = renderGenericApiX002(root) + renderCodeLegend() + renderRawTree(root);
+      return;
+    }
+
+    output.innerHTML =
+      section("Arquivo XML reconhecido, mas não identificado como APIX001/APIX002", `<div class="empty">Elemento raiz: <strong>${escapeHtml(root.nodeName)}</strong>. O visualizador exibirá uma interpretação genérica.</div>`) +
+      renderGenericApiX002(root) +
+      renderCodeLegend() +
+      renderRawTree(root);
+
+  } catch (err) {
+    output.innerHTML = `
+      <div class="section">
+        <h2>Erro ao interpretar</h2>
+        <div class="empty">${escapeHtml(err.message || String(err))}</div>
+      </div>
+    `;
+  }
+}
+
+$("#parseBtn").addEventListener("click", interpret);
+$("#clearBtn").addEventListener("click", () => {
+  $("#xmlInput").value = "";
+  output.innerHTML = "";
+});
+$("#fileInput").addEventListener("change", async (ev) => {
+  const file = ev.target.files && ev.target.files[0];
+  if (!file) return;
+  const text = await file.text();
+  $("#xmlInput").value = text;
+  interpret();
+});
+</script>
+</body>
+</html>
